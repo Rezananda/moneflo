@@ -1,4 +1,5 @@
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts'
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, LabelList } from 'recharts'
+import { useState, useEffect } from 'react'
 import { format, parseISO } from 'date-fns'
 
 export default function ExpenseChart({ data, timeView }) {
@@ -74,6 +75,23 @@ export default function ExpenseChart({ data, timeView }) {
         return format(date, 'd')
     }
 
+    const [isMobile, setIsMobile] = useState(false)
+
+    useEffect(() => {
+        const mediaQuery = window.matchMedia('(max-width: 640px)')
+        setIsMobile(mediaQuery.matches)
+
+        const handler = (e) => setIsMobile(e.matches)
+        mediaQuery.addEventListener('change', handler)
+        return () => mediaQuery.removeEventListener('change', handler)
+    }, [])
+
+    const formatLabelValue = (value) => {
+        if (value >= 1000000) return `${(value / 1000000).toFixed(1).replace(/\.0$/, '')}jt`
+        if (value >= 1000) return `${(value / 1000).toFixed(0)}rb`
+        return value
+    }
+
     return (
         <div className="h-[350px] w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -86,7 +104,7 @@ export default function ExpenseChart({ data, timeView }) {
                         bottom: 5,
                     }}
                 >
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                    <CartesianGrid strokeDasharray="3 3" vertical={true} horizontal={true} stroke="#f1f5f9" />
                     <XAxis
                         dataKey="date"
                         tickFormatter={formatXAxis}
@@ -126,7 +144,18 @@ export default function ExpenseChart({ data, timeView }) {
                             dot={{ fill: colors[index % colors.length], strokeWidth: 2, r: 4, stroke: '#fff' }}
                             activeDot={{ r: 6, strokeWidth: 0 }}
                             animationDuration={1000}
-                        />
+                            connectNulls={true}
+                        >
+                            {isMobile && (
+                                <LabelList
+                                    dataKey={bank}
+                                    position="top"
+                                    offset={10}
+                                    formatter={formatLabelValue}
+                                    style={{ fontSize: '10px', fontWeight: 'bold', fill: colors[index % colors.length] }}
+                                />
+                            )}
+                        </Line>
                     ))}
                 </LineChart>
             </ResponsiveContainer>

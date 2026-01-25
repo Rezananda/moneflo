@@ -1,5 +1,6 @@
+import { Link } from 'react-router-dom'
 import { signInWithGoogle } from '../lib/auth'
-import { LogIn, Shield } from 'lucide-react'
+import { LogIn, ChevronLeft } from 'lucide-react'
 
 export default function SignIn() {
     const handleGoogleSignIn = async () => {
@@ -11,10 +12,21 @@ export default function SignIn() {
     }
 
     return (
-        <div className="min-h-[80vh] flex flex-col items-center justify-center px-4">
+        <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center px-4 relative">
+            {/* Back Button */}
+            <Link
+                to="/"
+                className="absolute top-8 left-8 flex items-center gap-2 text-slate-500 hover:text-indigo-600 font-medium transition-colors"
+            >
+                <ChevronLeft className="w-5 h-5" />
+                Back to Home
+            </Link>
+
+
+
             <div className="w-full max-w-md bg-white rounded-3xl shadow-xl shadow-slate-200/60 border border-slate-100 p-8 sm:p-12 text-center">
                 <div className="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-6">
-                    <Shield className="w-8 h-8" />
+                    <LogIn className="w-8 h-8" />
                 </div>
 
                 <h1 className="text-3xl font-extrabold text-slate-900 mb-2">Welcome Back</h1>
@@ -27,14 +39,10 @@ export default function SignIn() {
                     <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google" className="w-6 h-6" />
                     Continue with Google
                 </button>
-
-                <p className="mt-8 text-sm text-slate-400">
-                    By continuing, you agree to our Terms of Service and Privacy Policy.
-                </p>
             </div>
 
             <p className="mt-8 text-slate-500 text-sm">
-                Don't have an account? <a href="/signup" className="text-indigo-600 font-bold hover:underline">Sign up for free</a>
+                Don't have an account? <Link to="/signup" className="text-indigo-600 font-bold hover:underline">Sign up for free</Link>
             </p>
         </div>
     )

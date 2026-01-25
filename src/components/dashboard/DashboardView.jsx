@@ -1,51 +1,18 @@
 import { useState, useMemo, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import ExpenseChart from '../charts/ExpenseChart'
-import { startOfDay, startOfWeek, startOfMonth, format, parseISO } from 'date-fns'
-import { Wallet, Calendar, Filter, ArrowUpDown, Download, ArrowLeft, ArrowRight, X } from 'lucide-react'
+import IncomeExpenseAreaChart from '../charts/IncomeExpenseAreaChart'
+import BalanceAreaChart from '../charts/BalanceAreaChart'
+import CategoryPieChart from '../charts/CategoryPieChart'
+import { startOfDay, startOfWeek, format, parseISO } from 'date-fns'
+import { TrendingUp, TrendingDown, ArrowLeft, ArrowRight, ChevronDown } from 'lucide-react'
 
-export default function DashboardView({ transactions = [], showSignUpPrompt = false }) {
-    // Filter/Sort State
-    const [sortConfig, setSortConfig] = useState({ key: 'transaction_date', direction: 'desc' })
-    const [filterBank, setFilterBank] = useState('ALL')
-    const [timeView, setTimeView] = useState('day') // day, week, month
+export default function DashboardView({ transactions = [] }) {
+    // Chart State
+    const [chartFilter, setChartFilter] = useState('ALL')
+    const [timeView, setTimeView] = useState('day')
+    const [balanceTimeView, setBalanceTimeView] = useState('day')
 
-    // Pagination State
-    const [page, setPage] = useState(1)
-    const [pageSize, setPageSize] = useState(10)
-
-    // Derived Data
-    const filteredData = useMemo(() => {
-        let data = [...transactions]
-
-        // Filter
-        if (filterBank !== 'ALL') {
-            data = data.filter(t => t.transaction_bank?.toLowerCase().includes(filterBank.toLowerCase()))
-        }
-
-        // Sort
-        data.sort((a, b) => {
-            const aValue = a[sortConfig.key]
-            const bValue = b[sortConfig.key]
-
-            if (aValue < bValue) return sortConfig.direction === 'asc' ? -1 : 1
-            if (aValue > bValue) return sortConfig.direction === 'asc' ? 1 : -1
-            return 0
-        })
-
-        return data
-    }, [transactions, filterBank, sortConfig])
-
-    const paginatedData = useMemo(() => {
-        const from = (page - 1) * pageSize
-        const to = from + pageSize
-        return filteredData.slice(from, to)
-    }, [filteredData, page, pageSize])
-
-    const totalExpense = useMemo(() => {
-        return filteredData.reduce((sum, curr) => sum + Number(curr.transaction_amount || 0), 0)
-    }, [filteredData])
-
+    // 1. Chart Data Preparation (Income/Expense)
     const chartData = useMemo(() => {
         if (transactions.length === 0) return []
 
@@ -55,258 +22,272 @@ export default function DashboardView({ transactions = [], showSignUpPrompt = fa
 
             if (timeView === 'week') {
                 dateKey = format(startOfWeek(dateObj), 'yyyy-MM-dd')
-            } else if (timeView === 'month') {
-                dateKey = format(startOfMonth(dateObj), 'yyyy-MM-01')
             } else {
                 dateKey = format(startOfDay(dateObj), 'yyyy-MM-dd')
             }
 
-            if (!acc[dateKey]) acc[dateKey] = {}
+            if (!acc[dateKey]) acc[dateKey] = { date: dateKey, Income: 0, Expense: 0 }
 
-            const bank = curr.transaction_bank?.toUpperCase() || 'UNKNOWN'
-            if (!acc[dateKey][bank]) acc[dateKey][bank] = 0
-            acc[dateKey][bank] += Number(curr.transaction_amount || 0)
+            const amount = Number(curr.transaction_amount || 0)
+            const isCredit = curr.amount_type === 'credit'
+
+            if (isCredit) {
+                acc[dateKey].Income += amount
+            } else {
+                acc[dateKey].Expense += amount
+            }
 
             return acc
         }, {})
 
-        return Object.keys(grouped).map(date => {
-            const entry = { date, ...grouped[date] }
-            // Add total for this interval
-            entry.total = Object.values(grouped[date]).reduce((a, b) => a + b, 0)
-            return entry
-        }).sort((a, b) => new Date(a.date) - new Date(b.date))
+        return Object.values(grouped)
+            .sort((a, b) => new Date(a.date) - new Date(b.date))
     }, [transactions, timeView])
 
-    // Reset page on filter change
-    useEffect(() => {
-        setPage(1)
-    }, [filterBank])
+    // 2. Balance Data Preparation
+    const balanceData = useMemo(() => {
+        if (transactions.length === 0) return []
 
-    const handleDownload = () => {
-        if (filteredData.length === 0) return
+        const grouped = transactions.reduce((acc, curr) => {
+            let dateKey = curr.transaction_date
+            const dateObj = parseISO(dateKey)
 
-        // CSV Generation
-        const headers = ['Date', 'Description', 'Bank', 'Amount']
-        const csvRows = [headers.join(',')]
+            if (balanceTimeView === 'week') {
+                dateKey = format(startOfWeek(dateObj), 'yyyy-MM-dd')
+            } else {
+                dateKey = format(startOfDay(dateObj), 'yyyy-MM-dd')
+            }
 
-        filteredData.forEach(row => {
-            csvRows.push([
-                row.transaction_date,
-                `"${(row.transaction_description || '').replace(/"/g, '""')}"`,
-                row.transaction_bank,
-                row.transaction_amount
-            ].join(','))
+            // Take the latest balance for each date
+            if (!acc[dateKey] || new Date(curr.transaction_date) > new Date(acc[dateKey].latestDate)) {
+                acc[dateKey] = {
+                    date: dateKey,
+                    Balance: Number(curr.transaction_balance || 0),
+                    latestDate: curr.transaction_date
+                }
+            }
+
+            return acc
+        }, {})
+
+        return Object.values(grouped)
+            .map(({ date, Balance }) => ({ date, Balance }))
+            .sort((a, b) => new Date(a.date) - new Date(b.date))
+    }, [transactions, balanceTimeView])
+
+    // 3. Summary Totals & Data Period
+    const { totalIncome, totalExpense, largestTrx, smallestTrx, dateRange } = useMemo(() => {
+        if (transactions.length === 0) return {
+            totalIncome: 0,
+            totalExpense: 0,
+            largestTrx: 0,
+            smallestTrx: 0,
+            dateRange: null
+        }
+
+        let totalIncome = 0
+        let totalExpense = 0
+        let largestTrx = 0
+        let smallestTrx = Infinity
+        let minDate = transactions[0].transaction_date
+        let maxDate = transactions[0].transaction_date
+
+        transactions.forEach(curr => {
+            const amount = Number(curr.transaction_amount || 0)
+            if (curr.amount_type === 'credit') {
+                totalIncome += amount
+            } else {
+                totalExpense += amount
+            }
+
+            if (amount > largestTrx) largestTrx = amount
+            if (amount > 0 && amount < smallestTrx) smallestTrx = amount
+
+            if (new Date(curr.transaction_date) < new Date(minDate)) minDate = curr.transaction_date
+            if (new Date(curr.transaction_date) > new Date(maxDate)) maxDate = curr.transaction_date
         })
 
-        const blob = new Blob([csvRows.join('\n')], { type: 'text/csv' })
-        const url = window.URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = url
-        a.download = `Monetor_Report_${format(new Date(), 'yyyy-MM-dd')}.csv`
-        a.click()
-        window.URL.revokeObjectURL(url)
-    }
+        return {
+            totalIncome,
+            totalExpense,
+            netCashflow: totalIncome - totalExpense,
+            largestTrx,
+            smallestTrx: smallestTrx === Infinity ? 0 : smallestTrx,
+            dateRange: { min: minDate, max: maxDate }
+        }
+    }, [transactions])
+
+    // 4. Category Data (Expense only)
+    const categoryData = useMemo(() => {
+        if (transactions.length === 0) return []
+
+        const expenses = transactions.filter(t => t.amount_type === 'debit')
+        const grouped = expenses.reduce((acc, curr) => {
+            const label = curr.transaction_label || 'Other'
+            const amount = Number(curr.transaction_amount || 0)
+            acc[label] = (acc[label] || 0) + amount
+            return acc
+        }, {})
+
+        return Object.entries(grouped)
+            .map(([name, value]) => ({ name, value }))
+            .sort((a, b) => b.value - a.value)
+    }, [transactions])
 
     const formatCurrency = (amount) => {
-        return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(amount)
-    }
-
-    const toggleSort = (key) => {
-        setSortConfig(current => ({
-            key,
-            direction: current.key === key && current.direction === 'desc' ? 'asc' : 'desc'
-        }))
-    }
-
-    const handlePageChange = (newPage) => {
-        setPage(newPage)
+        return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(amount)
     }
 
     return (
-        <div className="max-w-7xl mx-auto pb-24">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+        <div className="w-full flex flex-col gap-4 min-w-0">
+
+            {/* 1. Summary Header & Period */}
+            <div className="w-full flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-2">
                 <div>
-                    <h1 className="text-2xl font-bold text-slate-900">Financial Overview</h1>
-                    <p className="text-slate-500 text-sm mt-1">
-                        Summary account statement report
-                    </p>
-                    {showSignUpPrompt && (
-                        <div className="mt-3">
-                            <Link to="/signup" className="inline-flex items-center gap-2 px-4 py-1.5 border border-indigo-200 text-indigo-600 text-xs font-bold rounded-lg bg-indigo-50/50 hover:bg-indigo-50 transition-all">
-                                Sign Up to Save Progress
-                            </Link>
+                    <p className="text-xl font-bold text-slate-900">Financial Summary</p>
+                    {dateRange && (
+                        <p className="text-xs font-semibold text-slate-500 mt-1">
+                            Period: {format(parseISO(dateRange.min), 'dd MMM yyyy')} - {format(parseISO(dateRange.max), 'dd MMM yyyy')}
+                        </p>
+                    )}
+                </div>
+            </div>
+
+            {/* 1. Net Cashflow Feature Card */}
+            <div className={`p-4 rounded-2xl border transition-all ${totalIncome - totalExpense >= 0
+                ? 'bg-emerald-50/50 border-emerald-100'
+                : 'bg-rose-50/50 border-rose-100'
+                }`}>
+                <div className="flex flex-row items-center gap-4">
+                    <div className={`p-2.5 rounded-xl shrink-0 ${totalIncome - totalExpense >= 0
+                        ? 'bg-emerald-500 text-white shadow-md shadow-emerald-200'
+                        : 'bg-rose-500 text-white shadow-md shadow-rose-200'
+                        }`}>
+                        {totalIncome - totalExpense >= 0 ? <TrendingUp className="w-5 h-5" /> : <TrendingDown className="w-5 h-5" />}
+                    </div>
+                    <div className="flex flex-col min-w-0">
+                        <p className={`text-xs font-semibold uppercase mb-0.5 ${totalIncome - totalExpense >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                            }`}>
+                            Total Net Cashflow
+                        </p>
+                        <p className={`text-lg font-bold truncate ${totalIncome - totalExpense >= 0 ? 'text-emerald-900' : 'text-rose-900'
+                            }`}>
+                            {formatCurrency(totalIncome - totalExpense)}
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            {/* Summary Cards Grid */}
+            <div className="grid grid-cols-2 lg:grid-cols-2 gap-4 w-full">
+                {/* Total Income */}
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4 bg-emerald-50/80 p-4 rounded-2xl border border-emerald-100 min-w-0">
+                    <div className="p-2.5 bg-emerald-100 text-emerald-600 rounded-xl shrink-0">
+                        <TrendingUp className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                        <p className="text-xs font-semibold text-emerald-800 uppercase mb-0.5 truncate">Total Income</p>
+                        <p className="text-lg font-bold text-emerald-700 truncate">{formatCurrency(totalIncome)}</p>
+                    </div>
+                </div>
+
+                {/* Total Outcome */}
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4 bg-indigo-50/80 p-4 rounded-2xl border border-indigo-100 min-w-0">
+                    <div className="p-2.5 bg-indigo-100 text-indigo-600 rounded-xl shrink-0">
+                        <TrendingDown className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                        <p className="text-xs font-semibold text-indigo-800 uppercase mb-0.5 truncate">Total Outcome</p>
+                        <p className="text-lg font-bold text-indigo-700 truncate">{formatCurrency(totalExpense)}</p>
+                    </div>
+                </div>
+            </div>
+
+            {/* 2. Categorization Analysis */}
+            <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden min-w-0">
+                <div className="p-4 sm:p-6 min-w-0 flex flex-col gap-2">
+                    <div className="">
+                        <p className="text-2xl font-bold text-slate-900 mb-1">Expense Categorization</p>
+                        <p className="text-slate-500 font-medium text-sm">Where your money goes</p>
+                    </div>
+                </div>
+                <div className="px-2 sm:px-6 pb-4">
+                    <CategoryPieChart data={categoryData} />
+                </div>
+            </div>
+
+            {/* 3. Trend Analysis Chart */}
+            <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden min-w-0">
+                <div className="p-4 sm:p-6 lg:p-8 min-w-0 flex flex-col gap-4">
+                    <div className="">
+                        <p className="text-2xl font-bold text-slate-900 mb-1">Cash Flow Insights</p>
+                        <p className="text-slate-500 font-medium text-sm">Historical Trend Analysis</p>
+                    </div>
+
+                    {/* Filter Hierarchy */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        {/* Chart Type Filter */}
+                        <div className="flex w-full sm:w-fit bg-slate-50 p-1 rounded-xl border border-slate-100">
+                            {['ALL', 'INCOME', 'OUTCOME'].map(f => (
+                                <button
+                                    key={f}
+                                    onClick={() => setChartFilter(f)}
+                                    className={`px-6 py-2.5 text-xs font-bold transition-all rounded-lg w-full ${chartFilter === f
+                                        ? 'bg-white text-indigo-600 shadow-sm border border-slate-100'
+                                        : 'text-slate-400 hover:text-slate-600'
+                                        }`}
+                                >
+                                    {f}
+                                </button>
+                            ))}
                         </div>
-                    )}
-                </div>
-                <div className="flex items-center gap-2 bg-indigo-50 px-4 py-2 rounded-lg border border-indigo-100 w-fit">
-                    <Wallet className="w-5 h-5 text-indigo-600" />
-                    <span className="text-sm font-medium text-indigo-900">
-                        Total (Filtered): <span className="text-lg font-bold">{formatCurrency(totalExpense)}</span>
-                    </span>
-                </div>
-            </div>
 
-            {/* Chart Section */}
-            <div className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-100 mb-8 overflow-hidden">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-                    <h2 className="text-lg font-semibold text-slate-800 flex items-center gap-2">
-                        <Calendar className="w-5 h-5 text-indigo-500" />
-                        Expense Trends
-                    </h2>
-
-                    <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 overflow-x-auto no-scrollbar">
-                        {['day', 'week', 'month'].map((view) => (
-                            <button
-                                key={view}
-                                onClick={() => setTimeView(view)}
-                                className={`px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold capitalize transition-all whitespace-nowrap ${timeView === view
-                                    ? 'bg-white text-indigo-600 shadow-sm'
-                                    : 'text-slate-500 hover:text-slate-800'
-                                    }`}
-                            >
-                                {view}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-
-                <div className="w-full overflow-x-auto no-scrollbar">
-                    <div className="min-w-[600px] sm:min-w-0">
-                        {chartData.length > 0 ? (
-                            <ExpenseChart data={chartData} timeView={timeView} />
-                        ) : (
-                            <div className="h-64 flex items-center justify-center text-slate-400">
-                                No data to display
-                            </div>
-                        )}
-                    </div>
-                </div>
-            </div>
-
-            {/* Transactions Control Bar */}
-            <div className="bg-white rounded-t-2xl border-x border-t border-slate-100 p-4 flex flex-col sm:flex-row justify-between items-center gap-4">
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                    <div className="relative">
-                        <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                        <select
-                            value={filterBank}
-                            onChange={(e) => setFilterBank(e.target.value)}
-                            className="pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 appearance-none cursor-pointer"
-                        >
-                            <option value="ALL">All Banks</option>
-                            <option value="BCA">BCA</option>
-                            <option value="Mandiri">Mandiri</option>
-                            <option value="BLU">BLU</option>
-                        </select>
-                    </div>
-                    {filterBank !== 'ALL' && (
-                        <button onClick={() => setFilterBank('ALL')} className="p-2 text-slate-400 hover:text-red-500">
-                            <X className="w-4 h-4" />
-                        </button>
-                    )}
-                </div>
-
-                <button
-                    onClick={handleDownload}
-                    disabled={filteredData.length === 0}
-                    className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed w-full sm:w-auto justify-center"
-                >
-                    <Download className="w-4 h-4" />
-                    Download Report
-                </button>
-            </div>
-
-            {/* Transactions Table */}
-            <div className="bg-white rounded-b-2xl shadow-sm border border-slate-100 overflow-hidden">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-sm text-left">
-                        <thead className="bg-slate-50 text-slate-500 font-medium border-b border-slate-100">
-                            <tr>
-                                <th className="px-6 py-4 cursor-pointer hover:bg-slate-100 transition-colors" onClick={() => toggleSort('transaction_date')}>
-                                    <div className="flex items-center gap-1">
-                                        Date
-                                        <ArrowUpDown className="w-3 h-3" />
-                                    </div>
-                                </th>
-                                <th className="px-6 py-4">Description</th>
-                                <th className="px-6 py-4">Bank</th>
-                                <th className="px-6 py-4 text-right cursor-pointer hover:bg-slate-100 transition-colors" onClick={() => toggleSort('transaction_amount')}>
-                                    <div className="flex items-center justify-end gap-1">
-                                        Amount
-                                        <ArrowUpDown className="w-3 h-3" />
-                                    </div>
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                            {paginatedData.length > 0 ? (
-                                paginatedData.map((trx, index) => (
-                                    <tr key={trx.id || index} className="hover:bg-slate-50 transition-colors">
-                                        <td className="px-6 py-4 text-slate-600 whitespace-nowrap">
-                                            {trx.transaction_date && format(parseISO(trx.transaction_date), 'MMM d, yyyy')}
-                                        </td>
-                                        <td className="px-6 py-4 text-slate-900 font-medium">
-                                            {trx.transaction_description}
-                                        </td>
-                                        <td className="px-6 py-4">
-                                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-800 border border-slate-200 uppercase">
-                                                {trx.transaction_bank}
-                                            </span>
-                                        </td>
-                                        <td className="px-6 py-4 text-right font-medium text-slate-900">
-                                            {formatCurrency(trx.transaction_amount)}
-                                        </td>
-                                    </tr>
-                                ))
-                            ) : (
-                                <tr>
-                                    <td colSpan="4" className="px-6 py-12 text-center text-slate-400">
-                                        {transactions.length === 0 ? 'No transactions available. Please upload a file.' : 'No transactions found satisfying filters.'}
-                                    </td>
-                                </tr>
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-
-                {/* Pagination Footer */}
-                <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-between">
-                    <div className="text-sm text-slate-500">
-                        Showing <span className="font-medium">{filteredData.length > 0 ? (page - 1) * pageSize + 1 : 0}</span> to <span className="font-medium">{Math.min(page * pageSize, filteredData.length)}</span> of <span className="font-medium">{filteredData.length}</span> results
-                    </div>
-                    <div className="flex items-center gap-4">
-                        <div className="flex items-center gap-2">
-                            <span className="text-xs text-slate-500 whitespace-nowrap">Rows per page:</span>
+                        {/* Time View Filter */}
+                        <div className="relative group w-full sm:w-40">
                             <select
-                                value={pageSize}
-                                onChange={(e) => {
-                                    setPageSize(Number(e.target.value))
-                                    setPage(1)
-                                }}
-                                className="text-xs py-1.5 pl-2 pr-6 border border-slate-200 rounded-lg bg-white text-slate-600 outline-none focus:ring-2 focus:ring-indigo-500 appearance-none cursor-pointer"
+                                value={timeView}
+                                onChange={(e) => setTimeView(e.target.value)}
+                                className="w-full appearance-none pl-4 pr-10 py-2.5 bg-white border border-slate-200 rounded-xs text-sm font-bold text-slate-700 cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all hover:bg-slate-50"
                             >
-                                {[10, 25, 50, 100].map(size => (
-                                    <option key={size} value={size}>{size}</option>
-                                ))}
+                                <option value="day">Daily View</option>
+                                <option value="week">Weekly View</option>
                             </select>
+                            <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
+                                <ChevronDown className="w-4 h-4" />
+                            </div>
                         </div>
-                        <div className="flex gap-2">
-                            <button
-                                onClick={() => handlePageChange(page - 1)}
-                                disabled={page === 1}
-                                className="p-2 border border-slate-200 rounded-lg text-slate-600 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-50"
-                            >
-                                <ArrowLeft className="w-4 h-4" />
-                            </button>
-                            <button
-                                onClick={() => handlePageChange(page + 1)}
-                                disabled={page * pageSize >= filteredData.length}
-                                className="p-2 border border-slate-200 rounded-lg text-slate-600 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-50"
-                            >
-                                <ArrowRight className="w-4 h-4" />
-                            </button>
+                    </div>
+                </div>
+
+                <div className="px-4 sm:px-6 lg:px-8 pb-8 sm:pb-10 overflow-x-auto no-scrollbar min-w-0">
+                    <IncomeExpenseAreaChart data={chartData} timeView={timeView} chartFilter={chartFilter} />
+                </div>
+            </div>
+
+            {/* 4. Balance Tracking Chart */}
+            <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+                <div className="p-4 sm:p-6 lg:p-8 min-w-0 flex flex-col gap-4">
+                    <div className="">
+                        <h2 className="text-2xl font-bold text-slate-900 mb-1">Balance Tracking</h2>
+                        <p className="text-slate-500 font-medium text-sm">Your account balance over time</p>
+                    </div>
+
+                    {/* Time Filter */}
+                    <div className="relative group w-full sm:w-40">
+                        <select
+                            value={balanceTimeView}
+                            onChange={(e) => setBalanceTimeView(e.target.value)}
+                            className="w-full appearance-none pl-4 pr-10 py-2.5 bg-white border border-slate-200 rounded-md text-xs font-semibold text-slate-700 cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all hover:bg-slate-50"
+                        >
+                            <option value="day">Daily View</option>
+                            <option value="week">Weekly View</option>
+                        </select>
+                        <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
+                            <ChevronDown className="w-4 h-4" />
                         </div>
+                    </div>
+                    <div className="overflow-x-auto no-scrollbar min-w-0">
+                        <BalanceAreaChart data={balanceData} timeView={balanceTimeView} />
                     </div>
                 </div>
             </div>

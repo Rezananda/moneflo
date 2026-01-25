@@ -58,6 +58,9 @@ export default function Home() {
     const navigate = useNavigate()
 
     useEffect(() => {
+        // Clear any previous session data when landing on Home
+        clearTransactions()
+
         async function initAuth() {
             const currentSession = await getCurrentSession()
             setSession(currentSession)
@@ -120,6 +123,17 @@ export default function Home() {
             return
         }
 
+        // Local Duplication Check (Inside the current selection queue)
+        const currentFilenames = selectedFiles.map(f => f.file.name)
+        const localDuplicates = files.filter(f => currentFilenames.includes(f.name))
+
+        if (localDuplicates.length > 0) {
+            setErrorMsg(`Local duplicates removed: ${localDuplicates.map(f => f.name).join(', ')}. These files are already in your selection list.`)
+        }
+
+        let filteredFiles = files.filter(f => !currentFilenames.includes(f.name))
+        if (filteredFiles.length === 0) return
+
         // 1. Force Refresh Stats to ensure we have the absolute latest usage data from DB
         const { count: freshCount, limit: freshLimit, active: freshActive } = await fetchUploadStats(session.user.id)
 
@@ -129,7 +143,7 @@ export default function Home() {
         // If selectedFiles has 'success' items, they are likely IN freshCount. 
         // If selectedFiles has 'pending' items, they are NOT in freshCount.
         const pendingInList = selectedFiles.filter(f => f.status !== 'success').length
-        const totalNew = files.length
+        const totalNew = filteredFiles.length
 
         // Validation: (Confirmed Usage) + (Planned Pending) + (New Incoming)
         const totalProjected = freshCount + pendingInList + totalNew
@@ -148,7 +162,7 @@ export default function Home() {
         }
 
         const newFiles = []
-        for (const f of files) {
+        for (const f of filteredFiles) {
             newFiles.push({
                 file: f,
                 id: Math.random().toString(36).substring(7),
@@ -231,7 +245,12 @@ export default function Home() {
         setUploadSuccess(false)
 
         try {
-            clearTransactions()
+            // Only clear transactions if we are starting a FRESH batch
+            // (i.e., no files in the current selection have already succeeded)
+            const hasExistingSuccess = selectedFiles.some(f => f.status === 'success')
+            if (!hasExistingSuccess) {
+                clearTransactions()
+            }
 
             let hasError = false
 
@@ -247,40 +266,77 @@ export default function Home() {
                 updateFileStatus(item.id, 'uploading', 0)
 
                 try {
-                    const response = await uploadFile(item.file, session.access_token, (progress) => {
+                    const result = await uploadFile(item.file, session.access_token, (progress) => {
                         updateFileStatus(item.id, 'uploading', progress)
                     }, password)
 
-                    if (response && response.transactions) {
-                        addTransactions(response.transactions)
-                    } else if (Array.isArray(response)) {
-                        addTransactions(response)
+                    const transactions = result.transactions
+                    const summary = result.summary
+
+                    if (transactions && transactions.length > 0) {
+                        // Set default labels for anonymous dashboard
+                        const transactionsWithLabels = transactions.map(t => ({
+                            ...t,
+                            transaction_label: t.transaction_label || (t.amount_type === 'credit' ? 'Income' : 'Other')
+                        }))
+                        addTransactions(transactionsWithLabels)
                     }
 
                     await supabase.from('upload_logs').insert([
-                        { user_id: session.user.id, filename: item.file.name }
+                        {
+                            user_id: session.user.id,
+                            filename: item.file.name,
+                            is_registered: false,
+                            period: summary?.period,
+                            initial_balance: summary?.initial_balance,
+                            closing_balance: summary?.closing_balance,
+                            incoming_transactions: summary?.incoming_transactions,
+                            outgoing_transactions: summary?.outgoing_transactions
+                        }
                     ])
 
                     updateFileStatus(item.id, 'success', 100)
                 } catch (err) {
                     // Handle n8n response format { error: ... } or { message: ... }
 
-                    if (err.response?.data?.errorCode === 400 && err.response?.data?.errorMessage === "Invalid password file") {
-                        // Pause formatting / upload flow
-                        setIsUploading(false)
-                        updateFileStatus(item.id, 'pending', 0) // Reset to pending so it can be retried
+                    const errorDetail = err.response?.data?.detail;
+                    const errorCode = err.response?.data?.errorCode;
+                    const errorMessage = err.response?.data?.errorMessage;
 
-                        // Clear the bad password from state
+                    // Case 1: Password protected but no password provided (First attempt)
+                    if (errorDetail === "This PDF is password protected. Please provide a password.") {
+                        setIsUploading(false)
+                        updateFileStatus(item.id, 'pending', 0)
+
                         setFilePasswords(prev => {
                             const next = { ...prev }
                             delete next[item.id]
                             return next
                         })
 
-                        // Open Prompt
-                        const errorDisplay = err.response?.data?.errorMessage === "No password given" ? null : "Incorrect password. Please try again."
-                        openPasswordModal(item.id, item.file.name, errorDisplay)
-                        return // Stop loop. User sees modal.
+                        openPasswordModal(item.id, item.file.name, "Please provide a password for this file.")
+                        return
+                    }
+
+                    // Case 2: Wrong password provided (Retry attempt)
+                    // Check for various error formats that indicate invalid password
+                    if (
+                        (errorCode === 400 && errorMessage === "Invalid password file") ||
+                        (errorDetail && errorDetail.includes("Invalid password")) ||
+                        (errorDetail === "incorrect password, please retry again") ||
+                        (err.message && err.message.includes("400") && errorMessage === "Invalid password file")
+                    ) {
+                        setIsUploading(false)
+                        updateFileStatus(item.id, 'pending', 0)
+
+                        setFilePasswords(prev => {
+                            const next = { ...prev }
+                            delete next[item.id]
+                            return next
+                        })
+
+                        openPasswordModal(item.id, item.file.name, "Incorrect password. Please try again.")
+                        return
                     }
 
                     updateFileStatus(item.id, 'error', 0)
@@ -407,7 +463,7 @@ export default function Home() {
             )}
 
             <div className="text-center mb-4">
-                <h1 className="text-4xl font-extrabold text-slate-900 mb-4 tracking-tight">
+                <h1 className="text-4xl font-extrabold text-slate-900 mb-4">
                     Track Your Expenses <span className="text-indigo-600">Effortlessly</span>
                 </h1>
                 <p className="text-lg text-slate-600 max-w-2xl mx-auto">

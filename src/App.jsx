@@ -3,6 +3,8 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import Home from './pages/Home'
 import Dashboard from './pages/Dashboard'
 import DashboardRegistered from './pages/DashboardRegistered'
+import TransactionsRegistered from './pages/TransactionsRegistered'
+import ProfileRegistered from './pages/ProfileRegistered'
 import UploadRegistered from './pages/UploadRegistered'
 import SignIn from './pages/SignIn'
 import SignUp from './pages/SignUp'
@@ -37,21 +39,30 @@ function App() {
             <Route index element={isRegistered ? <Navigate to="/dashboard-registered" replace /> : <Home />} />
             <Route path="dashboard" element={isRegistered ? <Navigate to="/dashboard-registered" replace /> : <Dashboard />} />
 
-            <Route path="signin" element={isRegistered ? <Navigate to="/dashboard-registered" replace /> : <SignIn />} />
-            <Route path="signup" element={isRegistered ? <Navigate to="/dashboard-registered" replace /> : <SignUp />} />
-
             <Route path="terms-and-conditions" element={<TermsAndConditions />} />
 
-            {/* Protected Route */}
+            {/* Protected Routes */}
             <Route
               path="dashboard-registered"
               element={isRegistered ? <DashboardRegistered /> : <Navigate to="/signin" replace />}
+            />
+            <Route
+              path="transactions-registered"
+              element={isRegistered ? <TransactionsRegistered /> : <Navigate to="/signin" replace />}
+            />
+            <Route
+              path="profile-registered"
+              element={isRegistered ? <ProfileRegistered /> : <Navigate to="/signin" replace />}
             />
             <Route
               path="upload-registered"
               element={isRegistered ? <UploadRegistered /> : <Navigate to="/signin" replace />}
             />
           </Route>
+
+          {/* Auth Routes - No Navbar */}
+          <Route path="/signin" element={isRegistered ? <Navigate to="/dashboard-registered" replace /> : <SignIn />} />
+          <Route path="/signup" element={isRegistered ? <Navigate to="/dashboard-registered" replace /> : <SignUp />} />
         </Routes>
       </Router>
     </ReportProvider>

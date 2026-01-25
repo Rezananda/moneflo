@@ -1,5 +1,6 @@
+import { Link } from 'react-router-dom'
 import { linkGoogleAccount } from '../lib/auth'
-import { UserPlus, Sparkles } from 'lucide-react'
+import { UserPlus, Sparkles, ChevronLeft } from 'lucide-react'
 
 export default function SignUp() {
     const handleGoogleSignUp = async () => {
@@ -12,7 +13,24 @@ export default function SignUp() {
     }
 
     return (
-        <div className="min-h-[80vh] flex flex-col items-center justify-center px-4">
+        <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center px-4 relative">
+            {/* Back Button */}
+            <Link
+                to="/"
+                className="absolute top-8 left-8 flex items-center gap-2 text-slate-500 hover:text-indigo-600 font-medium transition-colors"
+            >
+                <ChevronLeft className="w-5 h-5" />
+                Back to Home
+            </Link>
+
+            {/* Logo Section */}
+            {/* <div className="flex items-center gap-2 mb-8">
+                <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white font-bold text-2xl shadow-lg shadow-indigo-200">
+                    M
+                </div>
+                <span className="text-2xl font-bold text-slate-900 tracking-tight">MoneFlo</span>
+            </div> */}
+
             <div className="w-full max-w-md bg-white rounded-3xl shadow-xl shadow-slate-200/60 border border-slate-100 p-8 sm:p-12 text-center relative overflow-hidden">
                 <div className="absolute top-0 right-0 -mr-16 -mt-16 w-40 h-40 bg-indigo-50 rounded-full blur-3xl opacity-50"></div>
 
@@ -31,16 +49,17 @@ export default function SignUp() {
                         <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google" className="w-6 h-6 contrast-0 brightness-200" />
                         Sign up with Google
                     </button>
-
-                    <div className="mt-8 pt-8 border-t border-slate-50 flex items-center justify-center gap-2 text-xs text-indigo-500 font-medium bg-indigo-50/50 py-3 rounded-xl">
-                        <Sparkles className="w-4 h-4" />
-                        Converts your current session into a permanent account
-                    </div>
+                    <p className="text-xs text-center text-slate-400 mt-8 leading-relaxed">
+                        By sign up, you agree to the{' '}
+                        <Link to="/terms-and-conditions" className="text-indigo-600 hover:underline">
+                            terms and conditions
+                        </Link>.
+                    </p>
                 </div>
             </div>
 
             <p className="mt-8 text-slate-500 text-sm">
-                Already have an account? <a href="/signin" className="text-indigo-600 font-bold hover:underline">Sign in</a>
+                Already have an account? <Link to="/signin" className="text-indigo-600 font-bold hover:underline">Sign in</Link>
             </p>
         </div>
     )

@@ -1,12 +1,12 @@
 import { useReport } from '../context/ReportContext'
-import DashboardView from '../components/dashboard/DashboardView'
+import AnonymousDashboardView from '../components/dashboard/AnonymousDashboardView'
 
 export default function Dashboard() {
   const { transactions } = useReport()
 
   return (
     <div className="max-w-7xl mx-auto">
-      <DashboardView transactions={transactions} showSignUpPrompt={true} />
+      <AnonymousDashboardView transactions={transactions} />
     </div>
   )
 }
